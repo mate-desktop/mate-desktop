@@ -1,4 +1,5 @@
 mate_wayland_protocols = files(
+  'mate-appmenu-v1.xml',
   'mate-input-device-v1.xml',
   'mate-output-v1.xml',
 )
