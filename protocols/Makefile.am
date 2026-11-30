@@ -5,6 +5,7 @@ dist_protocol_DATA = \
 	mate-appmenu-v1.xml \
 	mate-input-device-v1.xml \
 	mate-output-v1.xml \
+	mate-session-manager-v1.xml \
 	$(NULL)
 
 pkgconfigdir = $(datadir)/pkgconfig
