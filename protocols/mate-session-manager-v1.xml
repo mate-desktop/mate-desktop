@@ -1,0 +1,387 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="mate_session_manager_v1">
+  <copyright>
+    Copyright © 2026 Kerem Soke
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+  </copyright>
+
+  <description summary="run the MATE session manager under a compositor">
+    This protocol lets mate-session-manager run a MATE session on any
+    Wayland compositor that implements it. The session manager keeps doing
+    what it does on X11: it reads the autostart entries and the required
+    components, decides what to start in which phase and when, restarts
+    what crashed, talks to logind and to clients over D-Bus, and ends the
+    session. The compositor does the parts only a compositor can do: it
+    starts the processes, so it can hand them a pre-connected Wayland socket
+    and decide whether they are trusted, it runs X11 support, and it tells
+    the session manager what happened to the processes it started.
+
+    Roles. The compositor starts the session manager itself, as a client on
+    a pre-connected socket (WAYLAND_SOCKET), and offers the
+    mate_session_manager_v1 global only to that client. A compositor must
+    never offer the global to any other client: through it a client can make
+    the compositor start programs.
+
+    Trust. The protocol never lets the session manager decide which programs
+    are trusted, that is, which programs may use the compositor's privileged
+    protocols. The session manager describes a launch: the desktop entry it
+    comes from, the command line, the environment and whether it is a
+    required component. The compositor applies its own policy to that
+    description and reports the result. A compositor should not take the
+    description on trust either: it should read the desktop entry itself,
+    and treat a command line that differs from the entry, a desktop entry
+    the user can change, or a program the user owns according to its policy.
+    A compositor without a trust policy reports every launch as trusted or
+    every launch as untrusted, consistently.
+
+    Phases. The session manager reports each phase it enters, so the
+    compositor can match its own behaviour to the session, for example to
+    show the desktop once the desktop phase is done, or to stop restarting
+    its own helpers once the session is ending.
+
+    Versioning. This protocol follows the usual Wayland rules. A later
+    version only adds requests, events and enum values; a client must ignore
+    an enum value it does not know.
+  </description>
+
+  <interface name="mate_session_manager_v1" version="1">
+    <description summary="session manager connection">
+      The session manager's connection to the compositor. Right after the
+      global is bound the compositor sends capabilities, then compositor_ready
+      once it can start programs, and then the X11 state.
+    </description>
+
+    <enum name="error">
+      <entry name="already_bound" value="0"
+             summary="the global was bound twice by the session manager"/>
+      <entry name="invalid_phase" value="1"
+             summary="set_phase went back to an earlier phase"/>
+      <entry name="not_ready" value="2"
+             summary="a launch was started before compositor_ready"/>
+    </enum>
+
+    <enum name="capability" bitfield="true">
+      <entry name="launch" value="1"
+             summary="the compositor starts components through create_component"/>
+      <entry name="trust" value="2"
+             summary="the compositor has a trust policy and reports it per launch"/>
+      <entry name="x11" value="4"
+             summary="the compositor can run X11 clients"/>
+      <entry name="actions" value="8"
+             summary="the compositor forwards logout and power requests"/>
+    </enum>
+
+    <enum name="phase">
+      <description summary="session phases">
+        The phases of mate-session-manager, in order. The session manager
+        only moves forward through them.
+      </description>
+      <entry name="initialization" value="0"/>
+      <entry name="window_manager" value="1"/>
+      <entry name="panel" value="2"/>
+      <entry name="desktop" value="3"/>
+      <entry name="application" value="4"/>
+      <entry name="running" value="5"
+             summary="every phase ran, the session is up"/>
+      <entry name="query_end_session" value="6"
+             summary="clients are asked whether the session may end"/>
+      <entry name="end_session" value="7"
+             summary="clients are told the session ends"/>
+      <entry name="exit" value="8"
+             summary="the session manager is stopping the remaining components"/>
+    </enum>
+
+    <enum name="action">
+      <entry name="logout" value="0"/>
+      <entry name="shutdown" value="1"/>
+      <entry name="reboot" value="2"/>
+      <entry name="suspend" value="3"/>
+      <entry name="hibernate" value="4"/>
+      <entry name="lock" value="5"/>
+      <entry name="switch_user" value="6"/>
+      <entry name="shutdown_dialog" value="7"
+             summary="ask the user what to do, as the power button does"/>
+    </enum>
+
+    <enum name="action_mode">
+      <entry name="normal" value="0" summary="confirm with the user if configured to"/>
+      <entry name="no_confirmation" value="1" summary="do it without asking"/>
+      <entry name="force" value="2" summary="do it even if clients inhibit it"/>
+    </enum>
+
+    <enum name="x11_failure">
+      <entry name="unsupported" value="0" summary="the compositor has no X11 support"/>
+      <entry name="failed" value="1" summary="the X server could not be started"/>
+      <entry name="lost" value="2" summary="the X server went away"/>
+    </enum>
+
+    <event name="capabilities">
+      <description summary="what the compositor supports">
+        Sent once right after the global is bound.
+      </description>
+      <arg name="capabilities" type="uint" enum="capability"/>
+    </event>
+
+    <event name="compositor_ready">
+      <description summary="the compositor can start components">
+        Sent once, when the compositor's outputs and input devices are set up
+        and it can start components. Launches started before this event are
+        a protocol error.
+      </description>
+    </event>
+
+    <event name="x11_ready">
+      <description summary="X11 clients can connect">
+        The X server is running. display is the value of DISPLAY, such as
+        ":1". Components flagged x11 that were waiting start now. May be
+        sent again after x11_unavailable with reason lost, when a new X
+        server runs.
+      </description>
+      <arg name="display" type="string"/>
+    </event>
+
+    <event name="x11_unavailable">
+      <description summary="X11 clients cannot connect">
+        There is no X server, it could not be started, or it went away.
+        Waiting components flagged x11 fail with error x11_unavailable.
+      </description>
+      <arg name="reason" type="uint" enum="x11_failure"/>
+    </event>
+
+    <event name="action_requested">
+      <description summary="the user asked to end the session or similar">
+        The user asked for this action through the compositor, for example
+        with a keybinding or the power button. The session manager handles
+        it as it would the same request over D-Bus, including asking the
+        user and running the end of the session. The compositor does not
+        act on it itself.
+      </description>
+      <arg name="action" type="uint" enum="action"/>
+      <arg name="mode" type="uint" enum="action_mode"/>
+    </event>
+
+    <event name="ending">
+      <description summary="the compositor is about to exit">
+        The compositor is exiting on its own, for example because it was
+        told to quit. The session manager should end the session quickly,
+        save what it can and destroy this object. Components keep their
+        connections until the compositor exits.
+      </description>
+    </event>
+
+    <request name="create_component">
+      <description summary="describe a component to start">
+        Creates a component object. The session manager describes the launch
+        with the requests on it and then calls start.
+      </description>
+      <arg name="id" type="new_id" interface="mate_session_component_v1"/>
+    </request>
+
+    <request name="set_phase">
+      <description summary="report the session phase">
+        Tells the compositor which phase the session manager entered. Going
+        back to an earlier phase is a protocol error.
+      </description>
+      <arg name="phase" type="uint" enum="phase"/>
+    </request>
+
+    <request name="end_session">
+      <description summary="the session has ended">
+        The session manager stopped every component it wanted to stop. The
+        compositor should exit now, as it would when the user quits it. The
+        session manager destroys this object after it.
+      </description>
+    </request>
+
+    <request name="destroy" type="destructor">
+      <description summary="stop using the connection">
+        Component objects created through this object stay valid.
+      </description>
+    </request>
+  </interface>
+
+  <interface name="mate_session_component_v1" version="1">
+    <description summary="a component the compositor starts">
+      One launch of a program. The session manager describes it, calls start
+      once, and then follows it through the events: started or failed first,
+      then connected and mapped, and finally exited or killed. After failed,
+      exited or killed the object is inert and should be destroyed. To start
+      the same program again the session manager creates a new component.
+
+      The compositor starts the program with the given command line, working
+      directory and environment. It adds WAYLAND_DISPLAY, and DISPLAY for
+      X11 components, and may add WAYLAND_SOCKET, XDG_ACTIVATION_TOKEN and
+      DESKTOP_STARTUP_ID. These win over values the session manager set. The
+      program is not a child of the session manager, so the session manager
+      learns about it only through this object.
+    </description>
+
+    <enum name="error">
+      <entry name="already_started" value="0"
+             summary="a request that describes the launch came after start"/>
+      <entry name="no_command" value="1"
+             summary="start without any argument"/>
+      <entry name="not_started" value="2"
+             summary="terminate before started"/>
+    </enum>
+
+    <enum name="flags" bitfield="true">
+      <entry name="required" value="1"
+             summary="a required component of the session (panel, file manager, window manager)"/>
+      <entry name="x11" value="2"
+             summary="run it as an X11 client, starting once x11_ready was sent"/>
+    </enum>
+
+    <enum name="trust">
+      <entry name="untrusted" value="0"
+             summary="the component gets only the protocols every client gets"/>
+      <entry name="trusted" value="1"
+             summary="the component gets the compositor's privileged protocols"/>
+    </enum>
+
+    <enum name="failure">
+      <entry name="not_found" value="0" summary="the program does not exist"/>
+      <entry name="not_executable" value="1" summary="the program cannot be run"/>
+      <entry name="x11_unavailable" value="2" summary="an x11 component with no X server"/>
+      <entry name="refused" value="3" summary="the compositor's policy does not allow this launch"/>
+      <entry name="other" value="4"/>
+    </enum>
+
+    <enum name="signal">
+      <entry name="terminate" value="0" summary="ask the program to exit (SIGTERM)"/>
+      <entry name="kill" value="1" summary="stop the program now (SIGKILL)"/>
+    </enum>
+
+    <request name="set_desktop_entry">
+      <description summary="the desktop entry it comes from">
+        desktop_id is the entry's file name, such as "mate-panel.desktop",
+        and path is the file the session manager read it from. The
+        compositor uses both to decide trust, reading the file itself, and
+        uses the id in logs and to match the component's windows. Leave it
+        out for a program that has no desktop entry.
+      </description>
+      <arg name="desktop_id" type="string"/>
+      <arg name="path" type="string"/>
+    </request>
+
+    <request name="add_argument">
+      <description summary="append to the command line">
+        The first argument is the program, looked up in PATH unless it is an
+        absolute path. Field codes such as %u must already be expanded.
+      </description>
+      <arg name="argument" type="string"/>
+    </request>
+
+    <request name="set_environment">
+      <description summary="set an environment variable">
+        Sets name to value for the program, on top of the compositor's
+        environment.
+      </description>
+      <arg name="name" type="string"/>
+      <arg name="value" type="string"/>
+    </request>
+
+    <request name="unset_environment">
+      <description summary="remove an environment variable"/>
+      <arg name="name" type="string"/>
+    </request>
+
+    <request name="set_working_directory">
+      <description summary="the directory to start in"/>
+      <arg name="path" type="string"/>
+    </request>
+
+    <request name="set_flags">
+      <description summary="how to start it"/>
+      <arg name="flags" type="uint" enum="flags"/>
+    </request>
+
+    <request name="start">
+      <description summary="start the program">
+        Starts the program as described. The compositor answers with started
+        or failed. For an x11 component the compositor waits for the X
+        server; if it never comes, the component fails with x11_unavailable.
+      </description>
+    </request>
+
+    <request name="terminate">
+      <description summary="send the program a signal">
+        Sends the signal to the program the compositor started. The
+        component reports exited or killed when it ends.
+      </description>
+      <arg name="signal" type="uint" enum="signal"/>
+    </request>
+
+    <request name="destroy" type="destructor">
+      <description summary="stop following the component">
+        The program keeps running. The compositor stops reporting on it.
+      </description>
+    </request>
+
+    <event name="started">
+      <description summary="the program runs">
+        pid is the program's process id. trust is the compositor's decision
+        for this launch, and reason a short text for logs when the program
+        is untrusted, or an empty string.
+      </description>
+      <arg name="pid" type="uint"/>
+      <arg name="trust" type="uint" enum="trust"/>
+      <arg name="reason" type="string"/>
+    </event>
+
+    <event name="failed">
+      <description summary="the program could not be started">
+        message is a short text for logs.
+      </description>
+      <arg name="failure" type="uint" enum="failure"/>
+      <arg name="message" type="string"/>
+    </event>
+
+    <event name="connected">
+      <description summary="the program connected to the compositor">
+        Sent once, when the program's first Wayland or X11 connection
+        arrives. A session manager can treat this as the component having
+        started, as it would a client registering on X11.
+      </description>
+    </event>
+
+    <event name="mapped">
+      <description summary="the program showed its first surface">
+        Sent once, when the program maps its first toplevel or layer
+        surface, or its first X11 window.
+      </description>
+    </event>
+
+    <event name="exited">
+      <description summary="the program exited">
+        The program ended with this exit status.
+      </description>
+      <arg name="status" type="int"/>
+    </event>
+
+    <event name="killed">
+      <description summary="the program was killed">
+        The program ended because of this signal number.
+      </description>
+      <arg name="signal" type="int"/>
+    </event>
+  </interface>
+</protocol>
