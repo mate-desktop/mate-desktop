@@ -1,6 +1,7 @@
 mate_wayland_protocols = files(
   'mate-input-device-v1.xml',
   'mate-output-v1.xml',
+  'mate-session-manager-v1.xml',
 )
 
 mate_wayland_protocols_dir = join_paths(get_option('datadir'), 'mate-wayland-protocols')
