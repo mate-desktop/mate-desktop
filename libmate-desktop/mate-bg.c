@@ -416,13 +416,18 @@ mate_bg_load_from_gsettings (MateBG    *bg,
 
 		/* Fallback to default BG if the filename set is non-existent */
 		if (filename != NULL && !g_file_test (filename, G_FILE_TEST_EXISTS)) {
+			GVariant *def;
 
 			g_free (filename);
 
-			g_settings_delay (settings);
-			g_settings_reset (settings, MATE_BG_KEY_PICTURE_FILENAME);
-			filename = g_settings_get_string (settings, MATE_BG_KEY_PICTURE_FILENAME);
-			g_settings_revert (settings);
+			/* Read the default without touching the settings: a
+			 * reset and revert emits "changed", and a listener that
+			 * reloads on it loops here for as long as the file is
+			 * missing. */
+			def = g_settings_get_default_value (settings, MATE_BG_KEY_PICTURE_FILENAME);
+			filename = def ? g_variant_dup_string (def, NULL) : NULL;
+			if (def)
+				g_variant_unref (def);
 
 			//* Check if default background exists, also */
 			if (filename != NULL && !g_file_test (filename, G_FILE_TEST_EXISTS)) {
