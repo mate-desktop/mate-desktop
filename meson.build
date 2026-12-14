@@ -1,7 +1,7 @@
 project(
   'mate-desktop',
   'c',
-  version: '1.29.4',
+  version: '1.29.5',
   license: [ 'GPL-2', 'FDL-1.1', 'LGPL-2' ],
 )
 
